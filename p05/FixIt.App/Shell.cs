@@ -1,0 +1,291 @@
+// WSU-COS 108 Application Design and Software Productivity Laboratory
+// FixIt  |  Shell.cs: the event-driven console. Read a command, act on it, repeat (Practical 1, grown in every practical)
+// (c) 2026 Wellspring University, Faculty of Computing. For registered WSU-COS 108 students.
+using System.Globalization;
+using FixIt.Core;
+
+namespace FixIt.App;
+
+public class Shell
+{
+    private readonly TextReader input;
+    private readonly TextWriter output;
+    private readonly bool echo;
+    private readonly Func<DateTime> clock;
+    private readonly RequestBook book;
+    private const string By = "helpdesk";
+    private readonly NotificationLog log = new();
+    private int shown;                 // how many log lines have been printed already
+
+    public Shell(TextReader input, TextWriter output, Func<DateTime> clock, bool echo)
+    {
+        this.input = input;
+        this.output = output;
+        this.clock = clock;
+        this.echo = echo;
+        book = new RequestBook();
+        log.Attach(book);
+    }
+
+    /// <summary>Reads the command-line options, then runs the command loop. Returns the exit code.</summary>
+    public static int Run(string[] args, TextReader input, TextWriter output, bool echo)
+    {
+        DateTime? fixedNow = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--now" && i + 1 < args.Length &&
+                DateTime.TryParseExact(args[i + 1], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t))
+            {
+                fixedNow = t;
+                i++;
+            }
+            else
+            {
+                output.WriteLine($"fixit: I do not understand '{args[i]}'.");
+                output.WriteLine("usage: fixit [--now \"yyyy-MM-dd HH:mm\"]");
+                return 2;
+            }
+        }
+        // The clock is a function, so that a test (or --now) can fix the time and get the same output every run.
+        Func<DateTime> clock = fixedNow is { } fixedTime ? () => fixedTime : () => TrimSeconds(DateTime.Now);
+        try
+        {
+            return new Shell(input, output, clock, echo).Loop();
+        }
+        catch (InvalidDataException e)
+        {
+            output.WriteLine("fixit: " + e.Message);
+            return 1;
+        }
+    }
+
+    private static DateTime TrimSeconds(DateTime t) => new(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0);
+
+    private string? Ask(string prompt)
+    {
+        output.Write(prompt);
+        string? line = input.ReadLine();
+        if (echo && line is not null)
+            output.WriteLine(line);
+        return line;
+    }
+
+    /// <summary>The event loop: wait for a command (an event from the user), handle it, and go round again.</summary>
+    public int Loop()
+    {
+        output.WriteLine("FixIt help desk. Type help for the commands, quit to stop.");
+        while (true)
+        {
+            string? line = Ask("fixit> ");
+            if (line is null)
+                break;                         // end of input (Ctrl+Z / Ctrl+D, or the end of a script)
+            line = line.Trim();
+            if (line.Length == 0)
+                continue;
+            int space = line.IndexOf(' ');
+            string command = (space < 0 ? line : line[..space]).ToLowerInvariant();
+            string rest = space < 0 ? "" : line[(space + 1)..].Trim();
+            if (command is "quit" or "exit")
+                break;
+            try
+            {
+                if (!Handle(command, rest))
+                    output.WriteLine($"Unknown command '{command}'. Type help for the commands.");
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException
+                                          or IOException or UnauthorizedAccessException)
+            {
+                output.WriteLine("Error: " + e.Message);
+            }
+            ShowLog();
+        }
+        output.WriteLine("Goodbye.");
+        return 0;
+    }
+
+    /// <summary>Prints the notification lines that arrived while the last command ran.</summary>
+    private void ShowLog()
+    {
+        for (; shown < log.Lines.Count; shown++)
+            output.WriteLine("  * " + log.Lines[shown]);
+    }
+
+    /// <summary>One command. Returns false if the command is unknown.</summary>
+    private bool Handle(string command, string rest)
+    {
+        switch (command)
+        {
+            case "help":
+                Help();
+                return true;
+            case "time":
+                output.WriteLine($"It is {Stamp(clock())}.");
+                return true;
+            case "sla":
+                Sla(rest);
+                return true;
+            case "new":
+                New();
+                return true;
+            case "list":
+                foreach (var r in book.All)
+                    output.WriteLine(r);
+                output.WriteLine($"{book.Count} request(s).");
+                return true;
+            case "show":
+                Show(book.Find(rest));
+                return true;
+            case "assign":
+            {
+                var (id, name) = Split(rest, "assign SR-0001 Musa Bello");
+                var r = book.Find(id);
+                r.Assign(name, By, clock());
+                return true;
+            }
+            case "start":
+            {
+                var r = book.Find(rest);
+                r.Start(By, clock());
+                return true;
+            }
+            case "resolve":
+            {
+                var (id, note) = Split(rest, "resolve SR-0001 replaced the fuse");
+                var r = book.Find(id);
+                r.Resolve(note, By, clock());
+                return true;
+            }
+            case "close":
+            {
+                var r = book.Find(rest);
+                r.Close(By, clock());
+                return true;
+            }
+            case "reopen":
+            {
+                var (id, reason) = Split(rest, "reopen SR-0001 still leaking");
+                var r = book.Find(id);
+                r.Reopen(reason, By, clock());
+                return true;
+            }
+            case "cancel":
+            {
+                var (id, reason) = Split(rest, "cancel SR-0001 logged twice");
+                var r = book.Find(id);
+                r.Cancel(reason, By, clock());
+                return true;
+            }
+            case "history":
+            {
+                var r = book.Find(rest);
+                output.WriteLine($"{r.Id} created {Stamp(r.Created)} by {Who(r.ReportedBy)}");
+                foreach (var c in r.History)
+                    output.WriteLine($"  {Stamp(c.At)}  {c.From,-10} -> {c.To,-10} {c.By}" + (c.Note is null ? "" : $"  ({c.Note})"));
+                var next = Workflow.NextSteps(r.Status);
+                output.WriteLine("  next: " + (next.Count == 0 ? "nothing, this is final" : string.Join(", ", next)));
+                return true;
+            }
+            case "log":
+                foreach (var l in log.Lines)
+                    output.WriteLine(l);
+                shown = log.Lines.Count;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void Help()
+    {
+        output.WriteLine("  sla [priority]          how long each priority may take");
+        output.WriteLine("  time                    the time FixIt is using");
+        output.WriteLine("  new                     log a request (FixIt asks for each field)");
+        output.WriteLine("  list | show ID          every request | one request");
+        output.WriteLine("  assign ID NAME          start ID | resolve ID NOTE | close ID");
+        output.WriteLine("  reopen ID REASON        cancel ID REASON | history ID");
+        output.WriteLine("  log                     every notification so far");
+        output.WriteLine("  quit                    stop");
+    }
+
+    private static string Stamp(DateTime t) => t.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    private static string Words(TimeSpan t) =>
+        t.TotalHours < 24 ? $"{t.TotalHours:0} hours" : t.TotalDays == 1 ? "1 day" : $"{t.TotalDays:0} days";
+
+    /// <summary>sla on its own: a table of every priority. sla High: one line.</summary>
+    private void Sla(string rest)
+    {
+        DateTime now = clock();
+        if (rest.Length == 0)
+        {
+            // iteration: the same line for every value of the enum
+            foreach (Priority p in Enum.GetValues<Priority>())
+                output.WriteLine($"{p,-7} {Words(Core.Sla.Allowed(p)),-8} due by {Stamp(Core.Sla.DueBy(p, now))}");
+            return;
+        }
+        // selection: a good priority gets an answer, anything else an explanation
+        if (Core.Sla.TryParsePriority(rest, out Priority priority))
+            output.WriteLine($"{(priority == Priority.Urgent ? "An" : "A")} {priority} request logged now must be resolved within {Words(Core.Sla.Allowed(priority))}, " +
+                             $"by {Stamp(Core.Sla.DueBy(priority, now))}.");
+        else
+            output.WriteLine($"'{rest}' is not a priority. Type 1-4 or Low, Normal, High, Urgent.");
+    }
+
+    private void Show(ServiceRequest r)
+    {
+        output.WriteLine(r);
+        output.WriteLine($"  reported by {Who(r.ReportedBy)} at {Stamp(r.Created)}, due by {Stamp(r.DueBy)}" +
+                         (r.IsOverdue(clock()) ? "  OVERDUE" : ""));
+        if (r.Technician is not null)
+            output.WriteLine($"  technician: {r.Technician}");
+    }
+
+    /// <summary>An e-mail address as this user may see it.</summary>
+    private string Who(string email)
+    {
+        return email;
+    }
+
+    private void New()
+    {
+        var form = new RequestForm();
+        var prompts = new (string Field, string Prompt, Action<string?> Set)[]
+        {
+            ("category", "  category (Electrical, Plumbing, IT, Furniture, Cleaning): ", v => form.Category = v),
+            ("priority", "  priority (1-4 or Low, Normal, High, Urgent): ", v => form.Priority = v),
+            ("location", "  location (room code such as LIB-104): ", v => form.Location = v),
+            ("description", "  description: ", v => form.Description = v),
+            ("email", "  your e-mail: ", v => form.Email = v),
+        };
+        var ask = prompts.Select(x => x.Field).ToHashSet();
+        for (int round = 1; ; round++)
+        {
+            foreach (var (field, prompt, set) in prompts)
+                if (ask.Contains(field))
+                    set(Ask(prompt));
+            var errors = RequestValidator.Validate(form, clock()).ToList();
+            if (errors.Count == 0)
+                break;
+            foreach (var e in errors)
+                output.WriteLine("  ! " + e);
+            if (round == 3)
+            {
+                output.WriteLine("The request was not logged. Type new to start again.");
+                return;
+            }
+            ask = errors.Select(e => e.Field).ToHashSet();
+            output.WriteLine("  Please type those again.");
+        }
+        var made = RequestValidator.Build(form, book.NextNumber, clock());
+        book.Add(made.Category, made.Priority, made.Location, made.Description, made.ReportedBy, made.Created);
+    }
+
+    /// <summary>"SR-0001 Musa Bello" -> ("SR-0001", "Musa Bello").</summary>
+    private static (string, string) Split(string rest, string example)
+    {
+        int space = rest.IndexOf(' ');
+        if (space < 0)
+            throw new ArgumentException($"type it like this: {example}");
+        return (rest[..space], rest[(space + 1)..].Trim());
+    }
+}

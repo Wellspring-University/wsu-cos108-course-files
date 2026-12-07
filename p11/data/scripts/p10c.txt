@@ -1,0 +1,5 @@
+sensors data/sensors/lab_sensors_2027-03-01.csv
+rooms
+alarms
+queue
+quit

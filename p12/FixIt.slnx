@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="FixIt.App/FixIt.App.csproj" />
+  <Project Path="FixIt.Core/FixIt.Core.csproj" />
+  <Project Path="FixIt.Tests/FixIt.Tests.csproj" />
+</Solution>

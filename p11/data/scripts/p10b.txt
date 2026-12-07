@@ -1,0 +1,16 @@
+access
+role reporter
+list
+new
+IT
+high
+LAB-102
+My password is Wsu2027! and it says locked, call 08031234567
+ada.obi@wellspring.edu.ng
+PC 14 says my account is locked
+role Auditor
+show 12
+assign 12 Grace Eze
+role supervisor
+show 12
+quit

@@ -1,0 +1,32 @@
+new
+Plumbing
+low
+HOS-015
+Tap in the washroom drips
+bola.eze@wellspring.edu.ng
+new
+IT
+urgent
+LIB-104
+Projector does not switch on
+ada.obi@wellspring.edu.ng
+new
+IT
+high
+LAB-102
+PC 14 will not boot
+kemi.afolabi@wellspring.edu.ng
+new
+Furniture
+high
+LIB-104
+Three chairs have broken backs
+ngozi.umeh@wellspring.edu.ng
+assign 3 Grace Eze
+assign 4 Grace Eze
+queue
+stats
+search lib-104
+mine grace eze
+overdue
+quit

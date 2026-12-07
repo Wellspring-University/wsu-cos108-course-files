@@ -1,0 +1,18 @@
+new
+Electrical
+urgent
+ENG-210
+Socket by the window gives no power
+jide.okeke@wellspring.edu.ng
+new
+Cleaning
+1
+SCI-103
+Bins not emptied for two days
+uche.nwosu@wellspring.edu.ng
+assign 1 Halima Sani
+start 1
+resolve 1 replaced the socket
+cancel 2 cleared during the weekly round
+log
+quit

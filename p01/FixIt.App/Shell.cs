@@ -1,0 +1,148 @@
+// WSU-COS 108 Application Design and Software Productivity Laboratory
+// FixIt  |  Shell.cs: the event-driven console. Read a command, act on it, repeat (Practical 1, grown in every practical)
+// (c) 2026 Wellspring University, Faculty of Computing. For registered WSU-COS 108 students.
+using System.Globalization;
+using FixIt.Core;
+
+namespace FixIt.App;
+
+public class Shell
+{
+    private readonly TextReader input;
+    private readonly TextWriter output;
+    private readonly bool echo;
+    private readonly Func<DateTime> clock;
+
+    public Shell(TextReader input, TextWriter output, Func<DateTime> clock, bool echo)
+    {
+        this.input = input;
+        this.output = output;
+        this.clock = clock;
+        this.echo = echo;
+    }
+
+    /// <summary>Reads the command-line options, then runs the command loop. Returns the exit code.</summary>
+    public static int Run(string[] args, TextReader input, TextWriter output, bool echo)
+    {
+        DateTime? fixedNow = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--now" && i + 1 < args.Length &&
+                DateTime.TryParseExact(args[i + 1], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t))
+            {
+                fixedNow = t;
+                i++;
+            }
+            else
+            {
+                output.WriteLine($"fixit: I do not understand '{args[i]}'.");
+                output.WriteLine("usage: fixit [--now \"yyyy-MM-dd HH:mm\"]");
+                return 2;
+            }
+        }
+        // The clock is a function, so that a test (or --now) can fix the time and get the same output every run.
+        Func<DateTime> clock = fixedNow is { } fixedTime ? () => fixedTime : () => TrimSeconds(DateTime.Now);
+        try
+        {
+            return new Shell(input, output, clock, echo).Loop();
+        }
+        catch (InvalidDataException e)
+        {
+            output.WriteLine("fixit: " + e.Message);
+            return 1;
+        }
+    }
+
+    private static DateTime TrimSeconds(DateTime t) => new(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0);
+
+    private string? Ask(string prompt)
+    {
+        output.Write(prompt);
+        string? line = input.ReadLine();
+        if (echo && line is not null)
+            output.WriteLine(line);
+        return line;
+    }
+
+    /// <summary>The event loop: wait for a command (an event from the user), handle it, and go round again.</summary>
+    public int Loop()
+    {
+        output.WriteLine("FixIt help desk. Type help for the commands, quit to stop.");
+        while (true)
+        {
+            string? line = Ask("fixit> ");
+            if (line is null)
+                break;                         // end of input (Ctrl+Z / Ctrl+D, or the end of a script)
+            line = line.Trim();
+            if (line.Length == 0)
+                continue;
+            int space = line.IndexOf(' ');
+            string command = (space < 0 ? line : line[..space]).ToLowerInvariant();
+            string rest = space < 0 ? "" : line[(space + 1)..].Trim();
+            if (command is "quit" or "exit")
+                break;
+            try
+            {
+                if (!Handle(command, rest))
+                    output.WriteLine($"Unknown command '{command}'. Type help for the commands.");
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException
+                                          or IOException or UnauthorizedAccessException)
+            {
+                output.WriteLine("Error: " + e.Message);
+            }
+        }
+        output.WriteLine("Goodbye.");
+        return 0;
+    }
+
+    /// <summary>One command. Returns false if the command is unknown.</summary>
+    private bool Handle(string command, string rest)
+    {
+        switch (command)
+        {
+            case "help":
+                Help();
+                return true;
+            case "time":
+                output.WriteLine($"It is {Stamp(clock())}.");
+                return true;
+            case "sla":
+                Sla(rest);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void Help()
+    {
+        output.WriteLine("  sla [priority]          how long each priority may take");
+        output.WriteLine("  time                    the time FixIt is using");
+        output.WriteLine("  quit                    stop");
+    }
+
+    private static string Stamp(DateTime t) => t.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    private static string Words(TimeSpan t) =>
+        t.TotalHours < 24 ? $"{t.TotalHours:0} hours" : t.TotalDays == 1 ? "1 day" : $"{t.TotalDays:0} days";
+
+    /// <summary>sla on its own: a table of every priority. sla High: one line.</summary>
+    private void Sla(string rest)
+    {
+        DateTime now = clock();
+        if (rest.Length == 0)
+        {
+            // iteration: the same line for every value of the enum
+            foreach (Priority p in Enum.GetValues<Priority>())
+                output.WriteLine($"{p,-7} {Words(Core.Sla.Allowed(p)),-8} due by {Stamp(Core.Sla.DueBy(p, now))}");
+            return;
+        }
+        // selection: a good priority gets an answer, anything else an explanation
+        if (Core.Sla.TryParsePriority(rest, out Priority priority))
+            output.WriteLine($"{(priority == Priority.Urgent ? "An" : "A")} {priority} request logged now must be resolved within {Words(Core.Sla.Allowed(priority))}, " +
+                             $"by {Stamp(Core.Sla.DueBy(priority, now))}.");
+        else
+            output.WriteLine($"'{rest}' is not a priority. Type 1-4 or Low, Normal, High, Urgent.");
+    }
+}

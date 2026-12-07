@@ -1,0 +1,10 @@
+bin/
+obj/
+TestResults/
+.vs/
+*.user
+fixit.json
+fixit.json.bak
+fixit.json.tmp
+publish/
+.DS_Store

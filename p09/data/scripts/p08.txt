@@ -1,0 +1,5 @@
+import data/intake_2027-02.csv
+stats
+search projector
+export intake_check.csv
+quit
