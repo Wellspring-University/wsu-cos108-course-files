@@ -12,7 +12,7 @@ programme's track, tests and a release.
 Download them as a ZIP (green **Code** button, then **Download ZIP**) or, once you have Git installed:
 
 ```bash
-git clone <this repository's URL>
+git clone https://github.com/Wellspring-University/wsu-cos108-course-files cos108
 ```
 
 ## What is here
